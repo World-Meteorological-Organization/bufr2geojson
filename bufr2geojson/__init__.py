@@ -76,6 +76,40 @@ PREFERRED_UNITS = {
     "Pa": "hPa"
 }
 
+# Elements with units of K that represent temperature differences
+# (changes, standard deviations, uncertainties, biases, indices etc.) rather
+# than absolute temperatures. These must not be converted from K to Celsius
+# as the offset (273.15) does not apply to intervals.
+TEMPERATURE_DIFFERENCES = {
+    "002005",  # precision of temperature observation
+    "012008",  # uncertainty in virtual temperature
+    "012049",  # temperature change over specified period
+    "012051",  # standard deviation temperature
+    "012065",  # standard deviation brightness temperature
+    "012082",  # pixel radiometric accuracy
+    "012151",  # standard deviation of daily mean temperature
+    "012158",  # noise-equivalent delta temperature, cold target
+    "012159",  # noise-equivalent delta temperature, warm target
+    "012166",  # snapshot accuracy
+    "012167",  # radiometric accuracy (pure polarization)
+    "012168",  # radiometric accuracy (cross polarization)
+    "013042",  # parcel lifted index (to 500 hPa)
+    "013043",  # best lifted index (to 500 hPa)
+    "013044",  # K index
+    "013045",  # KO index
+    "013046",  # maximum buoyancy
+    "013047",  # modified Showalter stability index
+    "022050",  # standard deviation sea-surface temperature
+    "025037",  # SST bias
+    "025038",  # difference between SST and analysis
+    "033089",  # NEDT quality indicators, warm target calibration
+    "033090",  # NEDT quality indicators, cold target calibration
+    "033091",  # NEDT quality indicators, overall calibration
+    "040069",  # PWLR retrieval error, surface air temperature
+    "040070",  # PWLR retrieval error, surface dewpoint
+    "040073",  # PWLR retrieval error, surface skin temperature
+}
+
 # The following is required as the code table from ECMWF is incomplete
 # and that from github/wmo-im not very usable.
 try:
@@ -1040,7 +1074,10 @@ class BUFRParser:
                 value = None
                 observation_type = "http//www.opengis.net/def/observationType/OGC-OM/2.0/OM_Observation"  # noqa
 
-            if (units in PREFERRED_UNITS) and (value is not None):
+            is_difference = (units == "K") and \
+                (fxxyyy in TEMPERATURE_DIFFERENCES)
+            if (units in PREFERRED_UNITS) and (value is not None) and \
+                    (not is_difference):
                 value = Units.conform(value, Units(units),
                                       Units(PREFERRED_UNITS[units]))
                 # round to 6 d.p. to remove any erroneous digits
