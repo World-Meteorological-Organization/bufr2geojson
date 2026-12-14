@@ -18,23 +18,31 @@
 # under the License.
 #
 ###############################################################################
+FROM python:3.12-slim AS build
 
-FROM wmoim/dim_eccodes_baseimage:jammy-2.36.0
-ENV DEBIAN_FRONTEND="noninteractive" \
-    TZ="Etc/UTC" \
-    ECCODES_DIR=/opt/eccodes \
-    ECCODES_DEFINITION_PATH=/opt/eccodes/share/eccodes/definitions \
-    PATH="${PATH}:/opt/eccodes/bin"
+RUN apt-get update -y && \
+    apt-get install -y --no-install-recommends binutils && \
+    rm -rf /var/lib/apt/lists/*
 
-# Install additional packges
-RUN echo apt-get update -y \
-    && apt-get upgrade -y \
-    && apt-get install -y libudunits2-0 curl
+# install bufr2geojson, without pip in the virtual environment, strip debug
+# symbols from the bundled libraries and put the ecCodes tools on the path
+COPY . /tmp/bufr2geojson
+RUN python3 -m venv --without-pip /venv && \
+    pip3 --python /venv/bin/python install --no-cache-dir /tmp/bufr2geojson && \
+    find /venv/lib -name "*.so*" -type f -exec strip --strip-unneeded {} + && \
+    ln -s /venv/lib/python3*/site-packages/eccodeslib/bin/* /venv/bin/
 
-WORKDIR /tmp
-COPY . /tmp
-RUN cd /tmp && python3 setup.py install
-RUN cd /tmp && rm -r ./*
+# final image
+FROM python:3.12-slim
+
+# libeccodes-data provides the BUFR code / flag tables (not included in the
+# ecCodes pip wheels), udunits is required by cfunits
+RUN apt-get update -y && \
+    apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends libudunits2-0 libeccodes-data && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /venv /venv
+ENV PATH=/venv/bin:$PATH
 
 WORKDIR /local
-

@@ -162,7 +162,7 @@ def geojson_output():
                             "value": {
                                 "codetable": "http://codes.wmo.int/bufr4/codeflag/0-02-001",  # noqa
                                 "entry": "0",
-                                "description": "AUTOMATIC STATION"
+                                "description": "AUTOMATIC"
                             }
                         },
                         "height_of_station_ground_above_mean_sea_level": {

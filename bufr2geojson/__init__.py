@@ -60,14 +60,50 @@ RESOURCES = f"{THISDIR}{os.sep}resources"
 ASSOCIATED_FIELDS_FILE = f"{RESOURCES}{os.sep}031021.json"
 CODETABLES = {}
 FLAGTABLES = {}
-ECCODES_DEFINITION_PATH = codes_definition_path()
-if not os.path.exists(ECCODES_DEFINITION_PATH):
-    LOGGER.debug('ecCodes definition path does not exist, trying environment')
-    ECCODES_DEFINITION_PATH = os.environ.get('ECCODES_DEFINITION_PATH')
-    LOGGER.debug(f'ECCODES_DEFINITION_PATH: {ECCODES_DEFINITION_PATH}')
-    if ECCODES_DEFINITION_PATH is None:
-        raise EnvironmentError('Cannot find ecCodes definition path')
-TABLEDIR = Path(ECCODES_DEFINITION_PATH) / 'bufr' / 'tables' / '0' / 'wmo'
+
+
+# Helper function to find code tables
+def _find_tabledir() -> Path:
+    wmo_tables = Path('bufr') / 'tables' / '0' / 'wmo'
+    candidates = []
+    if os.environ.get('BUFR2GEOJSON_TABLES_PATH'):
+        candidates.append(Path(os.environ['BUFR2GEOJSON_TABLES_PATH']))
+    candidates.append(Path(codes_definition_path()) / wmo_tables)
+    candidates.append(Path('/usr/share/eccodes/definitions') / wmo_tables)
+    for candidate in candidates:
+        LOGGER.debug(f'Looking for BUFR code tables in {candidate}')
+        if candidate.is_dir():
+            return candidate
+    msg = ("Cannot find BUFR code tables, install libeccodes-data or set "
+           "BUFR2GEOJSON_TABLES_PATH")
+    LOGGER.error(msg)
+    raise EnvironmentError(msg)
+
+
+TABLEDIR = _find_tabledir()
+# always use the latest version of the code / flag tables available
+TABLE_VERSIONS = [int(p.name) for p in TABLEDIR.iterdir()
+                  if p.name.isdigit() and (p / 'codetables').is_dir()]
+if not TABLE_VERSIONS:
+    raise EnvironmentError(f'No BUFR code tables found in {TABLEDIR}')
+CODETABLE_VERSION = max(TABLE_VERSIONS)
+LOGGER.debug(f'Using BUFR code tables version {CODETABLE_VERSION}')
+
+
+# helper function to load code table
+def load_codetable(fxxyyy: str) -> dict:
+    version = CODETABLE_VERSION
+    tablefile = TABLEDIR / str(version) / 'codetables' / f'{int(fxxyyy)}.table'  # noqa
+    table = {}
+    try:
+        with tablefile.open() as csvfile:
+            reader = csv.reader(csvfile, delimiter=" ")
+            for row in reader:
+                table[int(row[0])] = " ".join(row[2:])
+    except FileNotFoundError:
+        LOGGER.warning(f"Code table {fxxyyy} not found for table version {version} ({tablefile})")  # noqa
+    return table
+
 
 # TODO - read preferred units from config file
 # PREFERRED UNITS
@@ -830,43 +866,27 @@ class BUFRParser:
         """
         if code is None:
             return None
-        table = int(fxxyyy)
 
-        if self.table_version not in CODETABLES:
-            CODETABLES[self.table_version] = {}
+        if fxxyyy not in CODETABLES:
+            CODETABLES[fxxyyy] = load_codetable(fxxyyy)
 
-        if fxxyyy not in CODETABLES[self.table_version]:
-            CODETABLES[self.table_version][fxxyyy] = {}
-            tablefile = TABLEDIR / str(self.table_version) / 'codetables' / f'{table}.table'  # noqa
-            with tablefile.open() as csvfile:
-                reader = csv.reader(csvfile, delimiter=" ")
-                for row in reader:
-                    CODETABLES[self.table_version][fxxyyy][int(row[0])] = " ".join(row[2:])  # noqa
-
-        if code not in CODETABLES[self.table_version][fxxyyy]:
-            LOGGER.warning(f"Invalid entry for value {code} in code table {fxxyyy}, table version {self.table_version}")  # noqa
+        if not CODETABLES[fxxyyy]:
+            decoded = None
+        elif code not in CODETABLES[fxxyyy]:
+            LOGGER.warning(f"Invalid entry for value {code} in code table {fxxyyy}, table version {CODETABLE_VERSION}")  # noqa
             decoded = "Invalid"
         else:
-            decoded = CODETABLES[self.table_version][fxxyyy][code]
+            decoded = CODETABLES[fxxyyy][code]
 
         return decoded
 
     def get_flag_value(self, fxxyyy: str, flags: str) -> str:
         if flags is None:
             return None
-        table = int(fxxyyy)
-        if self.table_version not in FLAGTABLES:
-            FLAGTABLES[self.table_version] = {}
+        if fxxyyy not in FLAGTABLES:
+            FLAGTABLES[fxxyyy] = load_codetable(fxxyyy)
 
-        if fxxyyy not in FLAGTABLES[self.table_version]:
-            FLAGTABLES[self.table_version][fxxyyy] = {}
-            tablefile = TABLEDIR / str(self.table_version) / 'codetables' / f'{table}.table'  # noqa
-            with tablefile.open() as csvfile:
-                reader = csv.reader(csvfile, delimiter=" ")
-                for row in reader:
-                    FLAGTABLES[self.table_version][fxxyyy][int(row[0])] = " ".join(row[2:])  # noqa
-
-        flag_table = FLAGTABLES[self.table_version][fxxyyy]
+        flag_table = FLAGTABLES[fxxyyy]
 
         bits = [int(flag) for flag in flags]
         nbits = len(bits)
