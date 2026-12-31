@@ -27,7 +27,7 @@ import json
 from jsonschema import validate, FormatChecker
 import pytest
 
-from bufr2geojson import RESOURCES, strip2, transform, __version__
+from bufr2geojson import BUFRParser, RESOURCES, strip2, transform, __version__
 
 WSI_FORMATCHECKER = FormatChecker()
 
@@ -224,6 +224,32 @@ def geojson_output():
             "index": 0
         }
     }
+
+
+@pytest.mark.parametrize("heights, expected", [
+    ([34.0, None, None, None], 34.0),
+    ([None, 0.0], 0.0),
+    ([[None, None], 34.0], 34.0),
+    ([None, None], None),
+])
+def test_repeated_sensor_height(heights, expected):
+    parser = BUFRParser()
+    key = "height_of_sensor_above_local_ground_or_deck_of_marine_platform"
+    parser.set_qualifier("007032", key, heights, None, {"units": "m"})
+    ground = "height_of_station_ground_above_mean_sea_level"
+    parser.set_qualifier("007030", ground, 100.0, None, {"units": "m"})
+    z = parser.get_zcoordinate()
+    if expected is None:
+        assert z == {}
+    else:
+        assert z["z"]["value"] == expected
+        assert z["z_amsl"]["value"] == 100.0 + expected
+
+    parser.set_qualifier("007030", ground, None, None, {"units": "m"})
+    z = parser.get_zcoordinate()
+    assert z.get("z", {}).get("value") == expected
+    assert "z_amsl" not in z
+    assert parser.qualifiers["07"][key]["value"] == heights
 
 
 def test_multi(multimsg_bufr):
