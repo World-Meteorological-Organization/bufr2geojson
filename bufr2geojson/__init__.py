@@ -258,6 +258,18 @@ IDENTIFIERS_BY_TYPE = {
 jsonpath_parsers = dict()
 
 
+def _first_height(value):
+    """Find the first non-missing height in a repeated BUFR qualifier."""
+    if not isinstance(value, list):
+        return value
+    # set_qualifier nests the previous values on each append.
+    for item in value:
+        height = _first_height(item)
+        if height is not None:
+            return height
+    return None
+
+
 # class to act as parser for BUFR data
 class BUFRParser:
     def __init__(self, raise_on_error=False):
@@ -552,12 +564,13 @@ class BUFRParser:
         z_alg = None
         z_other = None
 
-        if len(rel_height) == 1 and station_ground is not None:
+        if len(rel_height) == 1:
+            z_alg = _first_height(self.get_qualifier("07", rel_height[0]))
+
+        if z_alg is not None and station_ground is not None:
             assert station_ground.get('attributes').get('units') == self.qualifiers["07"].get(rel_height[0]).get('attributes').get('units')  # noqa
             try:
-                temp = self.qualifiers["07"]
-                z_amsl = station_ground.get('value') + temp.get(rel_height[0], {}).get('value')  # noqa
-                z_alg = temp.get(rel_height[0], {}).get('value')
+                z_amsl = station_ground.get('value') + z_alg
             except Exception as error:
                 msg = f"Error raised while extracting z coordinate: {error}"
                 LOGGER.error(msg)
@@ -570,8 +583,6 @@ class BUFRParser:
         else:
             if len(abs_height) == 1:
                 z_amsl = self.qualifiers["07"].get(abs_height[0], {}).get('value')  # noqa
-            if len(rel_height) == 1:
-                z_alg = self.qualifiers["07"].get(rel_height[0], {}).get('value')  # noqa
 
         if len(other_height) == 1:
             z_other = self.qualifiers["07"].get(other_height[0], {})
